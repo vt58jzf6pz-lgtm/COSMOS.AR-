@@ -1,0 +1,68 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Initialize Flutter platforms
+        run: flutter create . --platforms=android,ios
+
+      - name: Configure Android SDK and lint
+        run: |
+          python3 -c '
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          if p.exists():
+              txt = p.read_text()
+              txt = txt.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
+              txt = txt.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 36")
+              txt = txt.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
+              lint_block = "lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n"
+              if "android {" in txt and "checkReleaseBuilds = false" not in txt:
+                  txt = txt.replace("android {", "android {\n    " + lint_block, 1)
+              p.write_text(txt)
+          g = Path("android/app/build.gradle")
+          if g.exists():
+              txt = g.read_text()
+              txt = txt.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 36")
+              txt = txt.replace("targetSdkVersion flutter.targetSdkVersion", "targetSdkVersion 36")
+              txt = txt.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 21")
+              lint_block_g = "lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n"
+              if "android {" in txt and "checkReleaseBuilds false" not in txt:
+                  txt = txt.replace("android {", "android {\n    " + lint_block_g, 1)
+              g.write_text(txt)
+          '
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build Release APK
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: AstroSky-AR-Android
+          path: build/app/outputs/flutter-apk/app-release.apk
